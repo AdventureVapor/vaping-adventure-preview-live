@@ -28,55 +28,102 @@ const copy={
  en:{title:"Dynamic design modes",mode:"Design mode",fixed:"Fixed design",random:"Random design mode",periodic:"Periodic design change (in order)",scope:"Theme selection",all:"All themes",selected:"Selected themes only",speed:"Change design",login:"Every sign-in",day:"Every day",week:"Every week",month:"Every month",available:"All available themes",chosen:"Selected themes",theme:"Theme",add:"Add to selection",remove:"Remove from selection",up:"Move up",down:"Move down",save:"Apply",active:"Active design",empty:"No themes selected",required:"Select at least one theme.",local:"Settings apply to this device. Choose a fixed design as usual. Changes are saved when you select Apply.",order:"Periodic mode follows the selected themes from top to bottom and repeats.",saved:"Saved",select:"Select",loginNote:"Sign-in changes occur only after a successful cloud sign-in."},
  fr:{title:"Modes de thème dynamiques",mode:"Mode de thème",fixed:"Thème fixe",random:"Thème aléatoire",periodic:"Changement périodique (dans l’ordre)",scope:"Sélection de thèmes",all:"Tous les thèmes",selected:"Thèmes sélectionnés uniquement",speed:"Changer le thème",login:"À chaque connexion",day:"Chaque jour",week:"Chaque semaine",month:"Chaque mois",available:"Tous les thèmes disponibles",chosen:"Thèmes sélectionnés",theme:"Thème",add:"Ajouter à la sélection",remove:"Retirer de la sélection",up:"Monter",down:"Descendre",save:"Appliquer",active:"Thème actif",empty:"Aucun thème sélectionné",required:"Sélectionnez au moins un thème.",local:"Les réglages s’appliquent à cet appareil. Choisissez un thème fixe comme d’habitude. Les changements sont enregistrés avec Appliquer.",order:"Le mode périodique suit les thèmes sélectionnés de haut en bas puis recommence.",saved:"Enregistré",select:"Sélectionner",loginNote:"Le changement à la connexion intervient après une connexion cloud réussie."}
 };
-function create(options,onTheme){
+function create(options,onTheme,remote){
  const ids=options.map(t=>t.id),themeName=id=>options.find(t=>t.id===id)?.name||id;
- let activeSession=null, timer=null;
- function read(){try{return normalize(JSON.parse(localStorage.getItem(KEY)||"null"),ids)}catch{return defaults()}}
+ let activeSession=null,timer=null,row=null,loaded=false,busy=false,pendingLogin=false,lastPoll=0,epoch=0,cloudError=false;
+ const revision=()=>row?.revision??0;
+ function guestRead(){try{return normalize(JSON.parse(localStorage.getItem(KEY)||"null"),ids)}catch{return defaults()}}
+ function read(){return activeSession?normalize(row?.config,ids):guestRead()}
  function write(c){localStorage.setItem(KEY,JSON.stringify(c))}
- function current(){const t=localStorage.getItem(THEME);return ids.includes(t)?t:ids[0]}
+ function current(){const t=activeSession?(row?.theme||ids[0]):localStorage.getItem(THEME);return ids.includes(t)?t:ids[0]}
  function setTheme(id){if(ids.includes(id)&&current()!==id){localStorage.setItem(THEME,id);onTheme();return true}return false}
  function status(){document.querySelectorAll("[data-dynamic-active]").forEach(node=>{node.textContent=themeName(current())})}
- function tick(kind="clock",now=new Date()){
-  const c=read();if(c.mode==="fixed")return false;
-  const p=period(c.speed,now);
-  let change=false,steps=1;
+ function validateRow(value){if(value===null)return null;if(!value||!ids.includes(value.theme)||!Number.isSafeInteger(value.revision)||value.revision<1)throw Error("Invalid theme profile");return {config:normalize(value.config,ids),theme:value.theme,revision:value.revision}}
+ function accept(value){const before=current();row=validateRow(value);loaded=true;cloudError=false;if(current()!==before)onTheme();status()}
+ function advance(config,theme,kind,now){
+  const c={...config},p=period(c.speed,now);let change=false,steps=1,dirty=false;
+  if(c.mode==="fixed")return {config:c,theme,dirty:false};
   if(c.speed==="login"){change=kind==="login"}
-  else if(c.lastPeriod===null){c.lastPeriod=p;write(c)}
-  else if(p>c.lastPeriod){steps=p-c.lastPeriod;c.lastPeriod=p;write(c);change=true}
-  else if(p<c.lastPeriod){c.lastPeriod=p;write(c)} // clock correction, no unexpected switch
-  if(change)setTheme(nextTheme(c,ids,current(),steps));
-  status();return change;
+  else if(c.lastPeriod===null||p<c.lastPeriod){c.lastPeriod=p;dirty=true}
+  else if(p>c.lastPeriod){steps=p-c.lastPeriod;c.lastPeriod=p;dirty=true;change=true}
+  return {config:c,theme:change?nextTheme(c,ids,theme,steps):theme,dirty:dirty||change};
+ }
+ async function refreshCloud(force=false,now=new Date()){
+  if(!activeSession||busy||(!force&&Date.now()-lastPoll<60000))return;
+  const session=activeSession,g=epoch,wasLoaded=loaded;
+  const alive=()=>g===epoch&&activeSession===session;
+  busy=true;lastPoll=Date.now();
+  try{
+   const fresh=await remote.read(session);if(!alive())return;
+   accept(fresh);
+   // After loading, only the successful login event advances a login-based mode.
+   const kind=pendingLogin?"login":"clock";pendingLogin=false;
+   if(row){
+    let delta=advance(read(),current(),kind,now);
+    if(delta.dirty){
+     try{const saved=await remote.save(session,delta.config,delta.theme,revision());if(alive())accept(saved)}
+     catch(e){
+      if(!alive())return;
+      // Retry one definite version conflict using the latest account state.
+      if(e.code!=="theme_conflict")throw e;
+      const latest=await remote.read(session);if(!alive())return;accept(latest);
+      if(row){delta=advance(read(),current(),kind,now);if(delta.dirty){const saved=await remote.save(session,delta.config,delta.theme,revision());if(alive())accept(saved)}}
+     }
+    }
+   }
+  }catch(e){if(alive()){cloudError=true;console.warn("Theme profile could not synchronize",e?.message||"")}}
+  finally{if(alive()){busy=false;if(!wasLoaded||!loaded)refresh();status()}}
+ }
+ function tick(kind="clock",now=new Date()){
+  if(activeSession){if(!document.hidden)void refreshCloud(false,now);return false}
+  const delta=advance(read(),current(),kind,now);
+  if(delta.dirty){write(delta.config);setTheme(delta.theme);status()}return delta.dirty;
  }
  function syncSession(session){
-  if(session&&session!==activeSession){activeSession=session;tick("login")}
-  else if(!session)activeSession=null;
+  if(session===activeSession)return;
+  ++epoch;activeSession=session;row=null;loaded=false;busy=false;cloudError=false;lastPoll=0;pendingLogin=!!session;
+  onTheme();refresh();
+  if(session)void refreshCloud(true);
+  else tick();
  }
- function configure(draft){
+ async function persist(c,theme,expected){
+  if(!activeSession){write(c);localStorage.setItem(THEME,theme);onTheme();status();return}
+  if(!loaded||busy)throw Error("Cloud-Profil wird geladen. Bitte erneut versuchen.");
+  if(expected!==revision())throw Error("Design wurde auf einem anderen Gerät aktualisiert. Bitte Auswahl erneut öffnen.");
+  const session=activeSession,g=epoch;busy=true;
+  try{
+   const value=await remote.save(session,c,theme,expected);
+   if(g!==epoch||session!==activeSession)throw Error("Cloud-Konto gewechselt.");
+   accept(value);lastPoll=Date.now();
+  }catch(e){if(g===epoch&&e.code==="theme_conflict"){const latest=await remote.read(session);if(g===epoch){accept(latest);refresh()}}throw e}
+  finally{if(g===epoch)busy=false}
+ }
+ async function configure(draft,expected=revision()){
   const old=read(), c=normalize(draft,ids);
   const changed=old.mode!==c.mode||old.scope!==c.scope||old.speed!==c.speed||JSON.stringify(old.selected)!==JSON.stringify(c.selected);
   c.lastPeriod=changed?period(c.speed):old.lastPeriod;
-  write(c);
+  let theme=current();
   if(changed&&c.mode!=="fixed"){const pool=c.scope==="selected"?c.selected:ids;
-   // Starting a periodic sequence sets the first theme; random chooses a new one.
    const reset=c.mode==="periodic"&&(old.mode!==c.mode||old.scope!==c.scope||JSON.stringify(old.selected)!==JSON.stringify(c.selected));
-   if(reset||old.mode!==c.mode||!pool.includes(current()))setTheme(nextTheme(c,ids,current(),1,Math.random,reset));
+   if(reset||old.mode!==c.mode||!pool.includes(theme))theme=nextTheme(c,ids,theme,1,Math.random,reset);
   }
-  status();
+  await persist(c,theme,expected);
  }
- function fixed(id){
+ async function fixed(id){
   if(!ids.includes(id))return;
-  const c=read();c.mode="fixed";c.lastPeriod=null;write(c);
-  localStorage.setItem(THEME,id);onTheme();refresh();
+  const c=read();c.mode="fixed";c.lastPeriod=null;await persist(c,id,revision());refresh();
  }
  function mount(host,lang){
   if(!host)return;
   host.dataset.dynamicThemeHost=lang||"de";
   const l=copy[lang]||copy.de;
-  let draft=read(),left=new Set(),right=new Set();
+  let draft=read(),baseRevision=revision(),left=new Set(),right=new Set();
+  const cloudWords=({de:{profile:"Im Cloud-Profil gespeichert – auf anderen Geräten verfügbar.",guest:"Gastmodus: nur auf diesem Gerät.",loading:"Cloud-Design wird geladen …",error:"Cloud-Design konnte nicht geladen werden.",retry:"Erneut laden",saving:"Speichere im Cloud-Profil …",failed:"Speicherung nicht bestätigt. Bitte erneut versuchen.",saved:"Im Cloud-Profil gespeichert."},en:{profile:"Saved in your cloud profile and available on other devices.",guest:"Guest mode: this device only.",loading:"Loading cloud theme…",error:"Could not load cloud theme.",retry:"Reload",saving:"Saving cloud profile…",failed:"Save not confirmed. Please try again.",saved:"Saved to cloud profile."},fr:{profile:"Enregistré dans votre profil cloud, disponible sur d’autres appareils.",guest:"Mode invité : sur cet appareil.",loading:"Chargement du thème cloud…",error:"Impossible de charger le thème cloud.",retry:"Recharger",saving:"Enregistrement du profil cloud…",failed:"Enregistrement non confirmé. Réessayez.",saved:"Enregistré dans votre profil cloud."}}[lang]||{profile:"Im Cloud-Profil gespeichert",guest:"Gastmodus: nur auf diesem Gerät",loading:"Cloud-Design wird geladen …",error:"Cloud-Design konnte nicht geladen werden.",retry:"Erneut laden",saving:"Speichere …",failed:"Speicherung nicht bestätigt.",saved:"Im Cloud-Profil gespeichert."});
   const el=(tag,cls,txt)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(txt!==undefined)n.textContent=txt;return n};
   const btn=(txt,label,fn)=>{const b=el("button","dt-button",txt);b.type="button";b.setAttribute("aria-label",label);b.onclick=fn;return b};
   function render(note=""){
    host.replaceChildren();const h=el("h3","dt-title",l.title);host.append(h);
+   if(activeSession&&!loaded){host.append(el("p","dt-hint",cloudError?cloudWords.error:cloudWords.loading));if(cloudError)host.append(btn(cloudWords.retry,cloudWords.retry,()=>{void refreshCloud(true)}));return}
    const fields=el("div","dt-fields");
    function select(key,label,values,callback){const wrapper=el("label","dt-field");wrapper.append(el("span","",label));const control=el("select","dt-select");
     for(const value of values){const option=el("option","",l[value]);option.value=value;control.append(option)}control.value=draft[key];control.onchange=()=>{draft[key]=control.value;callback?.();render()};wrapper.append(control);fields.append(wrapper)}
@@ -106,8 +153,8 @@ function create(options,onTheme){
    if(draft.mode==="periodic")host.append(el("p","dt-hint",l.order));
    if(draft.mode!=="fixed"&&draft.speed==="login")host.append(el("p","dt-hint",l.loginNote));
    const footer=el("div","dt-footer"),active=el("span","dt-active",l.active+": ");const value=el("strong","",themeName(current()));value.dataset.dynamicActive="";active.append(value);
-   const save=btn(l.save,l.save,()=>{if(draft.mode!=="fixed"&&draft.scope==="selected"&&!draft.selected.length){render(l.required);return}configure(draft);refresh(host);draft=read();render(l.saved)});
-   save.classList.add("dt-save");footer.append(save,active);host.append(footer,el("p","dt-hint",l.local));
+   const save=btn(l.save,l.save,async()=>{if(draft.mode!=="fixed"&&draft.scope==="selected"&&!draft.selected.length){render(l.required);return}save.disabled=true;const message=el("p","dt-message",cloudWords.saving);message.setAttribute("role","status");host.append(message);try{await configure(draft,baseRevision);if(!host.isConnected)return;refresh(host);draft=read();baseRevision=revision();render(activeSession?cloudWords.saved:l.saved)}catch(error){if(host.isConnected){message.textContent=cloudWords.failed+" "+(error?.message||"");save.disabled=false}}});
+   save.classList.add("dt-save");footer.append(save,active);host.append(footer,el("p","dt-hint",activeSession?cloudWords.profile:cloudWords.guest));
    if(note){const msg=el("p","dt-message",note);msg.setAttribute("role","status");host.append(msg)}
   }
   render();
@@ -116,9 +163,9 @@ function create(options,onTheme){
  function start(){
   tick();if(timer===null)timer=setInterval(()=>tick(),30000);
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)tick()});
-  window.addEventListener("storage",e=>{if(e.key===KEY||e.key===THEME){onTheme();status();refresh()}});
+  window.addEventListener("storage",e=>{if(!activeSession&&(e.key===KEY||e.key===THEME)){onTheme();status();refresh()}});
  }
- return Object.freeze({start,syncSession,fixed,mount,read,tick,status,refresh,configure});
+ return Object.freeze({start,syncSession,fixed,mount,read,tick,status,refresh,configure,current});
 }
 window.MVADynamicThemes=Object.freeze({create,normalize,period,nextTheme});
 })();
