@@ -1706,7 +1706,6 @@ function settings(v){
   <section class="card settings-card"><div class="settings-section-head"><span class="settings-icon">🎨</span><div><h2>${x.design}</h2><p>${x.designHint}</p></div></div>
    <button class="btn soft" type="button" data-theme-picker>${x.choose}</button>
   </section>
-  <section class="card settings-card dynamic-theme-panel dynamic-theme-settings" id="settings-dynamic-themes"></section>
   <section class="card settings-card"><div class="settings-section-head"><span class="settings-icon">🔐</span><div><h2>${x.login}</h2><p>${status}</p></div></div>
    <div class="settings-actions"><button class="btn primary" data-page="backup">${x.account}</button>${active?`<button class="btn" data-action="settings-logout">${x.logout}</button>`:''}</div>
   </section>
@@ -1726,7 +1725,6 @@ function settings(v){
   </section>
  </div>`;
  bindGlobal();
- dynamicThemes.mount(v.querySelector('#settings-dynamic-themes'),lang);
  const orderBox=v.querySelector('#settings-category-order');const refreshCategoryOrder=()=>{orderBox.innerHTML=orderMarkup()};orderBox.addEventListener('click',event=>{const b=event.target.closest('[data-category-move]');if(!b||b.disabled)return;if(moveVapingCategory(b.dataset.categoryMove,Number(b.dataset.direction))){put();refreshCategoryOrder()}});
  v.querySelectorAll('[data-vaping-category]').forEach(input=>input.addEventListener('change',()=>{
   getAppSettings().vapingCategories[input.dataset.vapingCategory]=input.checked;put();refreshCategoryOrder();
