@@ -116,5 +116,5 @@
     for (const type of ["pointerup","pointercancel","lostpointercapture"]) header.addEventListener(type, () => { drag = null; });
     window.addEventListener("resize", () => { dialog.style.transform = ""; drag = null; });
   }
-  window.MVATools = Object.freeze({render,syncScope});
+  window.MVATools = Object.freeze({render,syncScope,open});
 })();

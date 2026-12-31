@@ -28,3 +28,8 @@
 @media(max-height:500px){.mva-puff-body{padding:10px;gap:5px}.mva-puff-increment{width:100px;height:100px;margin-bottom:3px;font-size:32px}}
 
 body[data-theme="midnight"] .mva-puff-increment{color:#172235}
+
+/* Diary shortcut: aligned right on desktop; full-width row on compact screens. */
+.mva-diary-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;min-width:0}
+.mva-diary-actions .btn{min-height:44px}
+@media(max-width:650px){.mva-diary-actions{width:100%;justify-content:space-between}.mva-diary-actions .btn:last-child{margin-left:auto}}
