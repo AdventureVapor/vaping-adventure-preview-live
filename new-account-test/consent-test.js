@@ -57,14 +57,14 @@ function state(text){$('status').textContent=text}
 const version='2026-12-27-v1';
 function hideResult(){
  cloudKey=null;cloudEnvelope=null;cloudSalt=null;adapter=null;records=null;
- $('rows').replaceChildren();$('results').hidden=true;
+ $('rows').replaceChildren();$('results').hidden=true;$('probe').hidden=true;
 }
 function clearSecrets(){
  hideResult();cloudSession=null;cloudPassword='';$('password').value='';
  $('decision').hidden=true;$('accept').checked=false;$('grant').disabled=true;$('withdraw').hidden=true;$('logout').hidden=true;
 }
 function lock(on){
- busy=on;for(const id of ['submit','decline','withdraw','logout'])$(id).disabled=on;
+ busy=on;for(const id of ['submit','decline','probe','withdraw','logout'])$(id).disabled=on;
  $('grant').disabled=on||!$('accept').checked;
 }
 async function consent(action){
@@ -80,7 +80,7 @@ async function openExisting(){
  if(codec.types.some(t=>!records[t]?.exists))throw Error('Nicht alle sieben Gruppen sind lesbar.');
  const snapshot=codec.join(records);$('rows').replaceChildren();
  for(const t of codec.types){const row=document.createElement('tr');for(const text of [t,String(records[t].revision)]){const td=document.createElement('td');td.textContent=text;row.append(td)}$('rows').append(row)}
- $('results').hidden=false;$('decision').hidden=true;$('withdraw').hidden=false;$('logout').hidden=false;
+ $('results').hidden=false;$('probe').hidden=false;$('decision').hidden=true;$('withdraw').hidden=false;$('logout').hidden=false;
  state('Einwilligung bestätigt: 7/7 Gruppen entschlüsselt; '+snapshot.entries.length+' Testeinträge · '+snapshot.photos.length+' Testfotos.');
 }
 async function signOut(){try{if(cloudSession)await request('/auth/v1/logout?scope=local',{method:'POST'})}catch{}finally{clearSecrets()}}
@@ -100,6 +100,22 @@ $('grant').onclick=async()=>{
 };
 $('decline').onclick=async()=>{if(busy)return;lock(true);await signOut();state('Keine Einwilligung erteilt. Abgemeldet.');lock(false)};
 $('logout').onclick=async()=>{if(busy)return;lock(true);await signOut();state('Abgemeldet. Bitte erneut anmelden.');lock(false)};
+$('probe').onclick=async()=>{
+ if(busy||!cloudSession||!adapter)return;
+ lock(true);try{
+ const before=await consent('status');
+ const rows=await request('/rest/v1/mva_saves?select=user_id'),groups=await request('/rest/v1/mva_data?select=data_type,revision');
+ const after=await consent('status');
+ if(!Array.isArray(rows)||!Array.isArray(groups))throw Error('Unerwartete Antwort bei der Zugriffsprüfung.');
+ if(!allowed(before)||!allowed(after)){
+  if(allowed(after)||rows.length||groups.length)throw Error('Zugriffssperre nicht eindeutig bestätigt. Test wiederholen.');
+  await signOut();state('Geräteübergreifende Zugriffssperre bestätigt: bisherige Sitzung, 0 Cloud-Spielstände und 0 Datengruppen lesbar. Keine Testdaten gelöscht. Bitte erneut anmelden.');
+  return;
+ }
+ if(rows.length!==1||groups.length!==codec.types.length||codec.types.some(t=>groups.filter(g=>g.data_type===t).length!==1))throw Error('Nicht alle sieben Gruppen sind lesbar.');
+ state('Cloud-Zugriff mit bisheriger Sitzung bestätigt: 7/7 Gruppen erreichbar. Nur lesend geprüft.');
+ }catch(err){await signOut();state('Sicherheitsstopp: '+err.message)}finally{lock(false)}
+};
 $('withdraw').onclick=async()=>{
  if(busy||!cloudSession||!confirm('Einwilligung für dieses Testkonto widerrufen? Vorhandene Testdaten bleiben gespeichert.'))return;
  lock(true);try{

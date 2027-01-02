@@ -1,0 +1,6 @@
+# Cloud-Einwilligungstest – Testhistorie
+
+## 02.01.2027
+- Neue Schaltfläche „Cloud-Zugriff erneut prüfen“: prüft mit derselben laufenden Sitzung den Einwilligungsstatus vor und nach lesenden Metadatenabfragen an beide Cloud-Tabellen. Keine gespeicherten Testdaten ändern oder löschen.
+- Nach einem bestätigten Zugriffsstopp: 0 zugängliche Spielstände und 0 Datengruppen erforderlich, dann Test-Sitzung abmelden und lokale Schlüssel aus dem Speicher entfernen. Unklare Antworten führen zum Sicherheitsstopp.
+- Fünf isolierte Mock-Tests bestanden (erlaubt, widerrufen, alte Sitzung, unerwartete Sichtbarkeit, fehlende Gruppe). Gehosteter PC/iPhone-Paralleltest ausstehend; Neuladen beendet die lokale Sitzung und ist deshalb nicht als Nachweis geeignet.
