@@ -10,3 +10,5 @@
 - Wiederherstellung nach erneuter Einwilligung durch Betreiber bestätigt: 7/7 Gruppen entschlüsselt, 1 Testeintrag, 1 Testfoto. Revisionsabgleich Epoche 9 unverändert. Paralleltest und Wiederherstellung abgenommen.
 
 - Legacy-Konten: separate Read-only-Vorprüfung hinzugefügt (fest an MVA Migration Test gebunden). 6/6 isolierte Node-Mockfälle bestanden (v1/v2, unzulässiges Konto, vorhandene Gruppen, geänderter Legacy-Stand, fehlerhafte Entschlüsselung). Authentifizierte Live-Prüfung ausstehend; keine Migration, keine App-Daten geschrieben.
+
+- Bestandskonten: 6/6 Offline-Vertragstests mit künstlichen, bereits vorhandenen A256GCM-Gruppen und realer WebCrypto bestanden. Auth/RLS/DOM simuliert; gehostete Erst-Einwilligung mit separatem Bestandskonto weiterhin offen. Test-Guard nur Singleton-Neukonto; keine DB-Änderung. Abnahmeplan in `existing-consent-plan.md`.
