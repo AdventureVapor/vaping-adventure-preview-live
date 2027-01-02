@@ -6,3 +6,5 @@
 - Fünf isolierte Mock-Tests bestanden (erlaubt, widerrufen, alte Sitzung, unerwartete Sichtbarkeit, fehlende Gruppe). Gehosteter PC/iPhone-Paralleltest ausstehend; Neuladen beendet die lokale Sitzung und ist deshalb nicht als Nachweis geeignet.
 
 - Live-Abnahme: PC-Leseprobe 7/7, danach PC-Widerruf; iPhone bestätigt in bereits geöffneter Sitzung 0 Spielstände / 0 Gruppen lesbar, ohne Neuladen. Datenbank bestätigt sieben unveränderte verschlüsselte Gruppen und protokollierten Widerruf (Epoche 8); erneute Einwilligung (Epoche 9) protokolliert. Keine Änderung an Produktionsdaten.
+
+- Wiederherstellung nach erneuter Einwilligung durch Betreiber bestätigt: 7/7 Gruppen entschlüsselt, 1 Testeintrag, 1 Testfoto. Revisionsabgleich Epoche 9 unverändert. Paralleltest und Wiederherstellung abgenommen.
